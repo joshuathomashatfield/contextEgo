@@ -1,0 +1,6 @@
+extends: base.yaml
+experiment:
+  name: context_window_ablation
+  tasks: [continuous_annotation]
+sampling:
+  frame_counts: [8]

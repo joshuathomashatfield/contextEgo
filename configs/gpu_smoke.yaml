@@ -1,0 +1,11 @@
+extends: base.yaml
+experiment:
+  name: gpu_smoke
+dataset:
+  max_recordings: 1
+sampling:
+  frame_counts: [4]
+evaluation:
+  max_samples_per_recording: 2
+outputs:
+  generate_plots: false

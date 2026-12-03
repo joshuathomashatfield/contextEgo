@@ -1,0 +1,7 @@
+extends: base.yaml
+experiment:
+  name: sampling_method_ablation
+sampling:
+  methods: [uniform, random, recency, motion]
+evaluation:
+  random_seeds: [42, 73, 101]

@@ -1,0 +1,15 @@
+extends: sampling_methods.yaml
+experiment:
+  name: full_evaluation
+dataset:
+  split: test
+  max_recordings: null
+models:
+  - name: qwen25vl
+    device: cuda:0
+    precision: bf16
+    attention: sdpa
+  - name: qwen3vl
+    device: cuda:0
+    precision: bf16
+    attention: sdpa

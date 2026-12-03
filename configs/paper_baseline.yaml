@@ -1,0 +1,6 @@
+extends: base.yaml
+experiment:
+  name: paper_baseline
+dataset:
+  split: test
+  max_recordings: 25

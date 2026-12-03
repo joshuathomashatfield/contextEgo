@@ -1,0 +1,5 @@
+extends: base.yaml
+experiment:
+  name: frame_budget_ablation
+sampling:
+  frame_counts: [1, 4, 8, 16, 32]

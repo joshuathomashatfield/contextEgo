@@ -1,0 +1,16 @@
+extends: smoke_test.yaml
+experiment:
+  name: smoke_matrix
+  tasks: [step_recognition, step_grounding, continuous_annotation]
+dataset:
+  max_recordings: 2
+sampling:
+  methods: [uniform, random, recency, motion]
+  frame_counts: [1, 4]
+evaluation:
+  context_seconds: [2, 5]
+  max_samples_per_recording: null
+  random_seeds: [42, 73]
+  batch_size: 2
+outputs:
+  generate_plots: true

@@ -1,0 +1,19 @@
+name: CPU validation
+on:
+  push:
+  pull_request:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check src/ego_context tests/test_ego_context.py scripts/run_experiment.py scripts/analyze_results.py scripts/check_environment.py scripts/inspect_dataset.py scripts/prepare_dataset.py
+      - run: ruff format --check src/ego_context tests/test_ego_context.py scripts/run_experiment.py scripts/analyze_results.py scripts/check_environment.py scripts/inspect_dataset.py scripts/prepare_dataset.py
+      - run: python -m pytest -q
+      - run: python scripts/run_experiment.py --config configs/smoke_matrix.yaml

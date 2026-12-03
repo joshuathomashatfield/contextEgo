@@ -1,0 +1,53 @@
+experiment:
+  name: captaincook_evaluation
+  seed: 42
+  tasks: [step_recognition, step_grounding]
+dataset:
+  name: captaincook4d
+  annotations: data/raw/captaincook4d/annotations
+  links: data/raw/captaincook4d/downloader/metadata/download_links.json
+  split_file: person_data_split_combined.json
+  split: val
+  camera: gopro
+  resolution: 360p
+  cache: data/cache/captaincook4d
+  local_video_root: null
+  cache_max_gb: 5
+  min_free_disk_gb: 8
+  estimate_mbps: 2
+  delete_after_processing: true
+  download_attempts: 3
+  max_recordings: 5
+  seed: 42
+  stratified: true
+  recording_type: all
+models:
+  - name: qwen25vl
+    device: cuda:0
+    precision: bf16
+    quantization: null
+    revision: main
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
+sampling:
+  methods: [uniform]
+  frame_counts: [8, 16]
+  candidate_fps: 2
+  recency_bias: 2.5
+evaluation:
+  recognition_mode: multiple_choice
+  max_new_tokens: 96
+  batch_size: 1
+  random_seeds: [42]
+  save_raw_responses: true
+  max_samples_per_recording: null
+  prediction_interval: 2
+  context_seconds: [5, 15, 30, 60]
+  cluster_by: participant_id
+  bootstrap_seed: 42
+  bootstrap_draws: 1000
+outputs:
+  root: outputs
+  generate_plots: true

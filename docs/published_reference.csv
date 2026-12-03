@@ -1,0 +1,5 @@
+source,model,frame_budget,ksr_accuracy,ksg_mean_tiou
+EgoProceVQA Table 2,Qwen2.5-VL-7B,8,0.443,0.20
+EgoProceVQA Table 2,Qwen2.5-VL-7B,16,0.512,0.18
+EgoProceVQA Table 2,Qwen3-VL-8B,8,0.590,0.24
+EgoProceVQA Table 2,Qwen3-VL-8B,16,0.550,0.24

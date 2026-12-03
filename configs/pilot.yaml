@@ -1,0 +1,7 @@
+extends: base.yaml
+experiment:
+  name: pilot
+  tasks: [step_recognition]
+sampling:
+  methods: [uniform, motion]
+  frame_counts: [4, 8, 16]

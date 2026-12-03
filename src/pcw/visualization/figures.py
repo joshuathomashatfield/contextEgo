@@ -85,13 +85,13 @@ def generate(matrix_path,out):
         ax.annotate(f"{c['window']:g}s",(r["mean_latency_ms"],r["macro_f1"]["mean"]),xytext=(4,5),textcoords="offset points",fontsize=8)
     ax.set(xlabel="Cached sequential inference (milliseconds per observation)",ylabel="Participant mean macro F1",ylim=(0,1),xlim=(0,None)); ax.yaxis.set_major_formatter(PercentFormatter(1))
     ax.legend(handles=[Patch(color=COLORS[m],label=NAMES[m]) for m in COLORS],frameon=False)
-    finish(fig,ax,prefix+"Recognition quality versus inference cost","Toward the upper left is preferable. Labels show window duration. Timings exclude video decoding and CLIP extraction.
-Latency is one measured run, not a repeated hardware benchmark; no real-time claim follows."); save(fig,out,"accuracy_cost")
+    finish(fig,ax,prefix+"Recognition quality versus inference cost","Toward the upper left is preferable. Labels show window duration. Timings exclude video decoding and CLIP extraction.\n"
+           "Latency comes from one run. Repeated hardware benchmarks are needed to assess real-time performance."); save(fig,out,"accuracy_cost")
     chosen=baseline; files=sorted(prediction_files(chosen)); pred=read_json(files[0]); procedure=read_json(Path(chosen["path"])/"procedure.json"); names=[s["name"] for s in procedure["steps"]]
     fig,ax=plt.subplots(figsize=(12,5)); timeline(ax,pred,names)
     ax.set_title(prefix+f"Where does the single-frame baseline fail?  {pred['video_id']}",loc="left",fontweight="bold")
-    fig.text(.01,.01,"Deterministic example: first test video by ID. Red triangle = missed true transition; red x = false transition; orange arrow = matched delay.
-Matching uses the saved tolerance and directed labels. A transition does not verify successful task completion.",fontsize=8)
+    fig.text(.01,.01,"First test video by ID. Red triangles show missed transitions, red crosses show false transitions, and orange arrows show matched delays.\n"
+             "Matching uses the saved tolerance and directed labels.",fontsize=8)
     fig.tight_layout(rect=(0,.24,1,1)); save(fig,out,"timeline")
     cm=np.sum([v["confusion_matrix"] for v in chosen["per_video"]],axis=0); support=cm.sum(1); normalized=cm/np.maximum(1,support[:,None])
     fig,ax=plt.subplots(figsize=(10,8)); im=ax.imshow(normalized,cmap="Blues",vmin=0,vmax=1); cb=fig.colorbar(im,ax=ax); cb.ax.yaxis.set_major_formatter(PercentFormatter(1)); cb.set_label("Share of true-class observations")
@@ -99,8 +99,8 @@ Matching uses the saved tolerance and directed labels. A transition does not ver
         for j in range(len(cm)):
             if cm[i,j]: ax.text(j,i,f"{normalized[i,j]:.0%}",ha="center",va="center",fontsize=7,color="white" if normalized[i,j]>.55 else "black")
     ax.set_xticks(range(len(names)),names,rotation=45,ha="right"); ax.set_yticks(range(len(names)),[f"{name} (n={n})" for name,n in zip(names,support)]); ax.set(xlabel="Predicted action",ylabel="True action (observation support)")
-    finish(fig,ax,prefix+"Which actions are confused?  Single-frame baseline","Rows normalize to 100% where support is nonzero. Blank rows have no labeled observations. Macro F1 also includes absent classes.
-Counts are observations, not independent statistical units. All confusion matrices are pooled from held-out predictions."); save(fig,out,"confusion")
+    finish(fig,ax,prefix+"Which actions are confused?  Single-frame baseline","Rows with labeled observations sum to 100%. Macro F1 also includes absent classes.\n"
+           "The confusion matrix pools held-out predictions at the observation level."); save(fig,out,"confusion")
     fig,ax=plt.subplots(figsize=(9,6)); baseline_by_video={v["video_id"]:v for v in baseline["per_video"]}; labels=[]; means=[]; lows=[]; highs=[]; colors=[]
     from pcw.evaluation.metrics import bootstrap
     for r in sorted([r for r in runs if r["config"]["memory"]!="none"],key=lambda r:(r["config"]["window"],r["config"]["memory"])):

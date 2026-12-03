@@ -1,0 +1,16 @@
+extends: base.yaml
+experiment:
+  name: smoke_test
+  tasks: [step_recognition]
+dataset:
+  name: synthetic
+  max_recordings: 1
+models:
+  - name: mock
+    device: cpu
+sampling:
+  frame_counts: [4]
+evaluation:
+  max_samples_per_recording: 2
+outputs:
+  generate_plots: false
