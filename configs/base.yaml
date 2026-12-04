@@ -25,7 +25,7 @@ models:
   - name: qwen25vl
     device: cuda:0
     precision: bf16
-    quantization: null
+    quantization: 4bit
     revision: main
     attention: sdpa
     image_max_pixels: 100352
