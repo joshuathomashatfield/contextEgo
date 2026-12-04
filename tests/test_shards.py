@@ -128,3 +128,24 @@ def test_merge_rejects_overlap_and_unfinished_shards(five_participants, tmp_path
         merge.main([str(shard_run), str(unfinished), "--out", str(out), "--allow-incomplete"]) == 0
     )
     assert pd.read_csv(out / "summary.csv")["missing"].sum() > 0
+
+
+def test_run_starts_when_step_ids_cross_a_digit_boundary(tmp_path):
+    """Real recipes have step IDs like 99 and 100; JSON turns them into "99" and "100"."""
+    from ego_context.checkpoint import load_locked_inputs
+    from ego_context.config import load_config, validate
+    from ego_context.dataset import build_manifest
+
+    config = load_config(ROOT / "configs/smoke_test.yaml")
+    config["outputs"] = {"root": str(tmp_path), "generate_plots": False}
+    prompts = {
+        "step_recognition": (ROOT / "src/ego_context/prompts/step_recognition.txt")
+        .read_text(encoding="utf-8")
+        .strip()
+    }
+    conditions = validate(config)
+    manifest = build_manifest(config, prompts)
+    manifest["recordings"][0]["taxonomy"] = {9: "Heat pan", 99: "Mix", 100: "Plate"}
+    run_dir = create_run(config, manifest, conditions, prompts)
+    saved = yaml.safe_load((run_dir / "config.yaml").read_text(encoding="utf-8"))
+    load_locked_inputs(run_dir, saved)  # raised "Saved config ... changed" before the fix

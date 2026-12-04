@@ -27,6 +27,7 @@ from .checkpoint import (
     save_checkpoint,
 )
 from .config import digest, validate
+from .dataset import read_json
 from .models import MODELS, Request
 from .scoring import clip_relative, score
 from .video import PyAVVideo, SyntheticVideo, sample_frames
@@ -67,7 +68,6 @@ def create_run(config, manifest, conditions, prompts):
         "platform": platform.platform(),
         "synthetic": manifest["synthetic"],
         "models": {},
-        "inputs_sha256": digest([config, manifest, conditions]),
     }
     dependencies = {}
     for package in (
@@ -97,6 +97,15 @@ def create_run(config, manifest, conditions, prompts):
     atomic_json(run_dir / "dataset_manifest.json", manifest)
     atomic_json(run_dir / "conditions.json", conditions)
     atomic_json(run_dir / "prompts.json", prompts)
+    # Hash the inputs as execute() will read them back. JSON turns integer keys (recipe step
+    # IDs) into strings, which changes their sorted order (99 < 100 but "100" < "99").
+    metadata["inputs_sha256"] = digest(
+        [
+            yaml.safe_load((run_dir / "config.yaml").read_text(encoding="utf-8")),
+            read_json(run_dir / "dataset_manifest.json"),
+            read_json(run_dir / "conditions.json"),
+        ]
+    )
     atomic_json(run_dir / "run_metadata.json", metadata)
     save_checkpoint(run_dir, "created", 0)
     return run_dir
