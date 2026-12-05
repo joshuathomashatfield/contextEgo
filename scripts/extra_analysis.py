@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 MODEL_ORDER = ["qwen25vl_3b", "qwen25vl", "qwen3vl_4b", "qwen3vl"]
@@ -219,13 +220,44 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--reference", default="uniform_8", help="Sampler_frames to compare to")
     parser.add_argument(
+        "--exclude-coverage-failures", action="store_true",
+        help="Exclude each flagged question from every condition and save separate tables",
+    )
+    parser.add_argument(
         "--reference-model", default="qwen25vl", help="Model the others are compared to"
     )
     args = parser.parse_args(argv)
     run_dir = args.run_dir.resolve()
     data = load(run_dir)
-    out = run_dir / "extra_analysis"
-    out.mkdir(exist_ok=True)
+    # Sanity check: strict numbers must reproduce the repository's summary.csv.
+    summary = pd.read_csv(run_dir / "summary.csv").set_index("id")
+    worst = 0.0
+    for condition_id, part in data.groupby("condition_id"):
+        if part["task"].iat[0] == "step_recognition":
+            column, mine = "accuracy_mean", part["correct"].mean()
+        else:
+            column, mine = "tiou_mean", part["strict_tiou"].mean()
+        worst = max(worst, abs(mine - summary.loc[condition_id, column]))
+    if worst > 1e-9:
+        sys.exit(f"Strict scores differ from summary.csv by up to {worst:.3g}; stopping")
+
+    if args.exclude_coverage_failures:
+        config = yaml.safe_load((run_dir / "config.yaml").read_text(encoding="utf-8"))
+        if not config["evaluation"].get("require_clip_coverage"):
+            sys.exit("Coverage exclusions require a run with require_clip_coverage enabled")
+        excluded = data.loc[
+            data["status"].eq("clip_coverage_failed"), ["sample_id", "recording_id", "task"]
+        ].drop_duplicates()
+        data = data[~data["sample_id"].isin(excluded["sample_id"])]
+        if data.empty:
+            sys.exit("No predictions remain after coverage exclusions")
+        out = run_dir / "extra_analysis_covered"
+        out.mkdir(exist_ok=True)
+        excluded.to_csv(out / "excluded_questions.csv", index=False)
+        print(f"Excluded {len(excluded)} coverage-failed questions from every condition.")
+    else:
+        out = run_dir / "extra_analysis"
+        out.mkdir(exist_ok=True)
     pd.set_option("display.width", 250)
     models = sorted(data["model"].unique(), key=lambda m: (m not in MODEL_ORDER, m))
     print(
@@ -239,18 +271,6 @@ def main(argv=None):
         )
         + "\n"
     )
-
-    # Sanity check: strict numbers must reproduce the repository's summary.csv.
-    summary = pd.read_csv(run_dir / "summary.csv").set_index("id")
-    worst = 0.0
-    for condition_id, part in data.groupby("condition_id"):
-        if part["task"].iat[0] == "step_recognition":
-            column, mine = "accuracy_mean", part["correct"].mean()
-        else:
-            column, mine = "tiou_mean", part["strict_tiou"].mean()
-        worst = max(worst, abs(mine - summary.loc[condition_id, column]))
-    if worst > 1e-9:
-        sys.exit(f"Strict scores differ from summary.csv by up to {worst:.3g}; stopping")
 
     deltas = [
         f"{prefix}{suffix}"

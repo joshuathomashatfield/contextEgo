@@ -110,3 +110,15 @@ python scripts/extra_analysis.py "$MERGED"
 ```
 
 Expect **69,888 predictions across 96 conditions**. The merge recomputes metrics from the prediction rows. Read `$MERGED/report.md`, `summary.csv`, and `extra_analysis/`. Use a fresh `--out` directory for a repeat merge.
+
+### Coverage checks and reruns
+
+Current presets flag annotated clips whose source video ends too early. Use fresh shard folders on the same updated revision for both contributors when switching from a run that had coverage checks disabled. An existing run resumes with its saved evaluation settings. Keep the original run as a pilot.
+
+For a guarded merged run, the regular report counts coverage failures in the planned denominator. A separate sensitivity analysis excludes any flagged question from every model and sampler.
+
+```bash
+python scripts/extra_analysis.py "$MERGED" --exclude-coverage-failures
+```
+
+The sensitivity tables and the excluded question list go to `extra_analysis_covered/`. Review both reports to see how much the missing footage changes the results.

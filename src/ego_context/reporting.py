@@ -141,6 +141,7 @@ def summarize(rows, condition, evaluation, execution_type):
             for status in (
                 "download_failed",
                 "decode_failed",
+                "clip_coverage_failed",
                 "inference_failed",
                 "missing",
                 "invalid_response",

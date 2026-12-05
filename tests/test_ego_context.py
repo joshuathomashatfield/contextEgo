@@ -26,7 +26,7 @@ from ego_context.models import Mock
 from ego_context.reporting import analyze, cluster_stats
 from ego_context.runner import Experiment, create_run, execute, request_for
 from ego_context.scoring import clip_relative, parse_choice, parse_interval, score, temporal_iou
-from ego_context.video import PyAVVideo, SyntheticVideo, sample_frames
+from ego_context.video import ClipCoverageError, PyAVVideo, SyntheticVideo, sample_frames
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = {
@@ -189,6 +189,37 @@ def test_uniform_single_frame(matrix):
     assert sample_frames(video, [0, 1], condition, matrix["sampling"], 0).timestamps == [0.5]
     condition["task"] = "continuous_annotation"
     assert sample_frames(video, [0, 1], condition, matrix["sampling"], 0).timestamps == [1.0]
+
+
+@pytest.mark.parametrize("method", ["uniform", "random", "recency", "motion"])
+def test_clip_coverage_checks_original_intervals(matrix, method):
+    video = SyntheticVideo(2)
+    condition = {"method": method, "frames": 8, "task": "step_recognition", "seed": 17}
+    sample = {"id": "fixture", "task": "step_recognition", "window": [0.5, 2], "question": "Step?"}
+    assert len(request_for(video, sample, condition, matrix)[0].frames) == 8
+    sample["window"] = [0.5, 3]
+    with pytest.raises(ClipCoverageError, match="insufficient video coverage"):
+        request_for(video, sample, condition, matrix)
+    sample.update(task="step_grounding", segments=[[0.1, 0.5], [1.7, 2.5]], clip_duration=1.2)
+    condition["task"] = "step_grounding"
+    with pytest.raises(ClipCoverageError, match=r"\[1.700, 2.500\)"):
+        request_for(video, sample, condition, matrix)
+
+
+def test_uncovered_question_is_saved_without_inference(matrix, monkeypatch):
+    matrix["experiment"]["tasks"] = ["step_recognition"]
+    matrix["models"] = [{"name": "mock", "device": "cpu"}]
+    matrix["sampling"]["methods"] = ["uniform"]
+    matrix["sampling"]["frame_counts"] = [8]
+    conditions = validate(matrix)
+    manifest = build_manifest(matrix, PROMPTS)
+    monkeypatch.setattr(runner, "SyntheticVideo", lambda _: SyntheticVideo(2))
+    directory = create_run(matrix, manifest, conditions, PROMPTS)
+    execute(directory)
+    rows = list(read_predictions(directory / "predictions.jsonl").values())
+    assert len(rows) == len(manifest["samples"])
+    assert all(row["status"] == "clip_coverage_failed" and not row["correct"] for row in rows)
+    assert analyze(directory)[0]["clip_coverage_failed"] == len(rows)
 
 
 def test_mp4_uses_actual_presentation_timestamps(tmp_path, matrix):

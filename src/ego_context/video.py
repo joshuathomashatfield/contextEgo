@@ -4,7 +4,9 @@ import math
 import random
 from bisect import bisect_left
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 
 import cv2
@@ -19,6 +21,34 @@ class SampledFrames:
     sampling_ms: float
     decoding_ms: float
     scores: list[float] | None
+
+
+class ClipCoverageError(ValueError):
+    """An annotated interval cannot be represented by the source video."""
+
+
+def verify_clip_coverage(timestamps, windows):
+    if not timestamps:
+        raise ClipCoverageError("Source video has no presentation timestamps")
+    # The last PTS marks the start of the last frame. Allow one observed frame period
+    # at each edge to accommodate half-open windows and annotation rounding.
+    def edge_period(points):
+        return median(b - a for a, b in pairwise(points)) if len(points) > 1 else 0.0
+
+    first = timestamps[0] - edge_period(timestamps[:9])
+    last = timestamps[-1] + edge_period(timestamps[-9:])
+    for start, end in windows:
+        index = bisect_left(timestamps, start)
+        if (
+            start < first - 1e-6
+            or end > last + 1e-6
+            or index == len(timestamps)
+            or timestamps[index] >= end
+        ):
+            raise ClipCoverageError(
+                f"Requested clip [{start:.3f}, {end:.3f})s has insufficient video coverage "
+                f"(source PTS {timestamps[0]:.3f}–{timestamps[-1]:.3f}s, end {last:.3f}s)"
+            )
 
 
 class SyntheticVideo:

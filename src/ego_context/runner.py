@@ -38,7 +38,14 @@ from .model_cache import (
 )
 from .models import MODELS, Request
 from .scoring import clip_relative, score
-from .video import CompositeVideo, PyAVVideo, SyntheticVideo, sample_frames
+from .video import (
+    ClipCoverageError,
+    CompositeVideo,
+    PyAVVideo,
+    SyntheticVideo,
+    sample_frames,
+    verify_clip_coverage,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -136,6 +143,8 @@ def request_for(video, sample, condition, config):
         window = [max(0.0, end - condition["context_seconds"]), end]
     else:
         window = sample["window"]
+        if config["evaluation"].get("require_clip_coverage", False):
+            verify_clip_coverage(video.timestamps, sample.get("segments", [window]))
     seed = digest([sample["id"], condition["seed"]])
     if "segments" in sample:
         composite = CompositeVideo(video, sample["segments"])
@@ -258,6 +267,8 @@ class Experiment:
                 started = perf_counter()
                 try:
                     request, details = request_for(video, sample, condition, self.config)
+                except ClipCoverageError as error:
+                    self.persist(recording, sample, condition, "clip_coverage_failed", error=str(error))
                 except (OSError, ValueError, RuntimeError) as error:
                     self.persist(recording, sample, condition, "decode_failed", error=str(error))
                 else:
@@ -326,7 +337,7 @@ class Experiment:
         if self.cache and pairs and self.config["dataset"]["delete_after_processing"]:
             releasable = all(
                 self.rows[(sample["id"], condition["id"])]["status"]
-                in {"success", "invalid_response"}
+                in {"success", "invalid_response", "clip_coverage_failed"}
                 for sample, condition in pairs
             )
             self.cache.release(recording, results_persisted=releasable)

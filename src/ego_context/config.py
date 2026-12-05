@@ -88,6 +88,8 @@ def validate(config):
         raise ValueError("grounding_protocol must be contiguous or composite")
     if type(evaluation.get("grounding_frame_timestamps", True)) is not bool:
         raise ValueError("grounding_frame_timestamps must be a boolean")
+    if type(evaluation.get("require_clip_coverage", False)) is not bool:
+        raise ValueError("require_clip_coverage must be a boolean")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", experiment["name"]):
         raise ValueError("experiment.name must contain letters, numbers, underscores or hyphens")
     if not experiment["tasks"] or set(experiment["tasks"]) - set(TASKS):

@@ -38,6 +38,7 @@ sampling:
   recency_bias: 2.5
 evaluation:
   recognition_mode: multiple_choice
+  require_clip_coverage: true
   max_new_tokens: 96
   batch_size: 1
   random_seeds: [42]
