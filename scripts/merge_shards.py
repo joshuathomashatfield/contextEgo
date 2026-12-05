@@ -74,7 +74,8 @@ def comparable_config(config):
         "dataset": without(config["dataset"], SHARD_DATASET_KEYS),
         "models": [without(model, RUNTIME_MODEL_KEYS) for model in config["models"]],
         "sampling": config["sampling"],
-        "evaluation": config["evaluation"],
+        # prompt_dir is an absolute path that differs per machine; prompts.json is compared.
+        "evaluation": without(config["evaluation"], {"prompt_dir"}),
     }
 
 

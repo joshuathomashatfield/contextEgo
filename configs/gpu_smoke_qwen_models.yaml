@@ -1,0 +1,14 @@
+# Quick check that all four Qwen models download, load in 4-bit, fit the GPU at the
+# largest frame count (16) and answer both tasks with the new grounding prompt.
+extends: qwen_models.yaml
+experiment:
+  name: gpu_smoke_qwen_models
+dataset:
+  max_recordings: 1
+sampling:
+  methods: [uniform]
+  frame_counts: [16]
+evaluation:
+  max_samples_per_recording: 2
+outputs:
+  generate_plots: false

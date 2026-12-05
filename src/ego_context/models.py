@@ -132,6 +132,8 @@ class Qwen:
         loader = {
             "qwen25vl": Qwen2_5_VLForConditionalGeneration,
             "qwen3vl": Qwen3VLForConditionalGeneration,
+            "qwen25vl_3b": Qwen2_5_VLForConditionalGeneration,
+            "qwen3vl_4b": Qwen3VLForConditionalGeneration,
         }[model["name"]]
         arguments = {"dtype": dtype, "device_map": {"": str(self.device)}, "local_files_only": True}
         if model.get("attention"):
@@ -227,4 +229,10 @@ class Qwen:
         return results
 
 
-MODELS = {"mock": lambda *_: Mock(), "qwen25vl": Qwen, "qwen3vl": Qwen}
+MODELS = {
+    "mock": lambda *_: Mock(),
+    "qwen25vl": Qwen,
+    "qwen3vl": Qwen,
+    "qwen25vl_3b": Qwen,
+    "qwen3vl_4b": Qwen,
+}

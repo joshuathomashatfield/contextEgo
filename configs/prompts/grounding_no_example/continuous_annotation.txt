@@ -1,0 +1,3 @@
+Which procedural step is occurring at recording time {time:g} seconds? The images show only the preceding history, possibly including the current moment. Choose one listed step. Use background if no listed step is occurring and ambiguous if multiple different steps are occurring.
+{options}
+Reply only with a JSON object containing the key "predicted_step" and one listed label.

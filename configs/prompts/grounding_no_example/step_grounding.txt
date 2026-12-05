@@ -1,0 +1,5 @@
+When does the target step "{target}" occur in this clip?
+The clip contains these steps in approximate chronological order.
+{steps}
+Frame times are in seconds from the start of this clip. Clip duration is {duration} seconds.
+Reply only with a JSON object with two fields, "start_time" and "end_time": the start and end of the target step in seconds from the start of this clip. Write both values as plain numbers, not strings.

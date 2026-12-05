@@ -16,6 +16,8 @@ MODEL_IDS = {
     "mock": "mock",
     "qwen25vl": "Qwen/Qwen2.5-VL-7B-Instruct",
     "qwen3vl": "Qwen/Qwen3-VL-8B-Instruct",
+    "qwen25vl_3b": "Qwen/Qwen2.5-VL-3B-Instruct",
+    "qwen3vl_4b": "Qwen/Qwen3-VL-4B-Instruct",
 }
 
 
@@ -120,7 +122,7 @@ def validate(config):
     for model in config["models"]:
         if model["name"] not in MODEL_IDS:
             raise ValueError(f"Unknown model {model['name']}")
-        if dataset["name"] == "synthetic" and model["name"] != "mock":
+        if dataset["name"] == "synthetic" and MODEL_IDS[model["name"]] != "mock":
             raise ValueError("Synthetic fixtures require the mock model")
         if dataset["name"] != "synthetic" and model["name"] == "mock":
             raise ValueError("The mock model is restricted to synthetic fixtures")

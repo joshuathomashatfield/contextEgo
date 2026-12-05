@@ -1,0 +1,45 @@
+# Four Qwen vision-language models (two generations x two sizes) on the sampling-method
+# ablation, with the grounding prompt that has no example times. All models load in 4-bit
+# so each fits a 10 GB GPU; the runner holds one model in memory at a time.
+extends: sampling_methods.yaml
+experiment:
+  name: qwen_model_comparison
+evaluation:
+  prompt_dir: configs/prompts/grounding_no_example
+models:
+  - name: qwen25vl_3b
+    device: cuda:0
+    precision: bf16
+    quantization: 4bit
+    revision: main
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
+  - name: qwen25vl
+    device: cuda:0
+    precision: bf16
+    quantization: 4bit
+    revision: main
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
+  - name: qwen3vl_4b
+    device: cuda:0
+    precision: bf16
+    quantization: 4bit
+    revision: main
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
+  - name: qwen3vl
+    device: cuda:0
+    precision: bf16
+    quantization: 4bit
+    revision: main
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
