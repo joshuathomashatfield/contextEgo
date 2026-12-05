@@ -1,6 +1,6 @@
 # ego-context-vlm
 
-How do visual frame sampling strategies and budgets affect vision-language model performance on egocentric procedural tasks? This framework evaluates Key Step Recognition (KSR), Key Step Grounding (KSG), and an optional causal continuous annotation task. It supports uniform, seeded random, recency-biased, and frame-difference motion sampling with Qwen2.5-VL-7B-Instruct, Qwen3-VL-8B-Instruct, or a CPU mock.
+How do visual frame sampling strategies and budgets affect vision-language model performance on egocentric procedural tasks? This framework evaluates Key Step Recognition (KSR), Key Step Grounding (KSG), and an optional causal continuous annotation task. It supports uniform, seeded random, recency-biased, and frame-difference motion sampling with Qwen2.5-VL (3B and 7B), Qwen3-VL (4B and 8B), or a CPU mock.
 
 This is a **methodological replication** of the EgoProceVQA clip tasks using official CaptainCook4D annotations. The original question set is unavailable in the inspected resources. ProVideLLM motivates the context-window ablation. The [reproduction comparison](docs/paper_reproduction.md) records the differences and published reference values. [EgoProceVQA](https://arxiv.org/abs/2607.13792) · [CaptainCook4D](https://arxiv.org/abs/2312.14556) · [ProVideLLM](https://arxiv.org/abs/2504.13915)
 
@@ -61,6 +61,10 @@ sampling:
 
 See the [experiment presets](docs/vlm_experiments.md), [evaluation protocol](docs/vlm_methodology.md), and [troubleshooting guide](docs/troubleshooting.md). Fix the protocol on validation before running the test split.
 
+## Run and merge the two Round 2 shards
+
+Josh and Praveen have fixed, disjoint recording lists and run the same four-model, 4-bit HoloLens validation grid. Start, resume, transfer and merge with the commands in the [experiment runbook](docs/vlm_experiments.md#round-2-shards) or the [PDF](docs/experiment_design.pdf). Use the separate paper and full test presets for the composite-clip evaluation.
+
 ## Layout and outputs
 
 | Path | Contents |
@@ -79,4 +83,4 @@ python scripts/run_experiment.py --resume outputs/EXPERIMENT/PRINTED_RUN_DIRECTO
 python scripts/analyze_results.py --run-dir outputs/EXPERIMENT/PRINTED_RUN_DIRECTORY
 ```
 
-Add a sampler in `video.py` or implement the VLM protocol in `models.py`; register the new implementation and config name as described in the [repository guide](docs/repository_guide.md). The recognition options are reconstructed. Grounding preserves temporal gaps and uses strict JSON with clip-relative seconds. Open-ended outputs have no semantic scorer, and semantic-novelty sampling is outside the current presets. See the [methodology](docs/vlm_methodology.md) for exclusions and interpretation.
+Add a sampler in `video.py` or implement the VLM protocol in `models.py` and register it as described in the [repository guide](docs/repository_guide.md). The recognition options are reconstructed. Round 2 grounding uses contiguous clips and strict JSON. The paper-aligned presets concatenate annotated steps and parse two numeric endpoints. See the [methodology](docs/vlm_methodology.md) for exclusions and interpretation.

@@ -254,6 +254,19 @@ def grounding_group(steps, i):
     return None
 
 
+def load_prompts(config):
+    evaluation = config["evaluation"]
+    prompt_dir = evaluation.get("prompt_dir")
+    root = Path(prompt_dir) if prompt_dir else Path(__file__).parent / "prompts"
+    prompts = {}
+    for task in config["experiment"]["tasks"]:
+        filename = f"{task}.txt"
+        if task == "step_grounding" and evaluation.get("grounding_protocol") == "composite":
+            filename = "step_grounding_composite.txt"
+        prompts[task] = (root / filename).read_text(encoding="utf-8").strip()
+    return prompts
+
+
 def manifest_protocol(config, prompts):
     storage_keys = {
         "cache",
@@ -271,11 +284,40 @@ def manifest_protocol(config, prompts):
             "tasks": sorted(set(config["experiment"]["tasks"])),
             "evaluation": {
                 key: config["evaluation"][key]
-                for key in ("recognition_mode", "prediction_interval", "max_samples_per_recording")
+                for key in (
+                    "recognition_mode", "prediction_interval", "max_samples_per_recording",
+                    "grounding_protocol",
+                )
+                if key in config["evaluation"]
             },
             "prompts": prompts,
         }
     )
+
+
+def composite_grounding_samples(steps, seed, recording_id):
+    """Choose a seeded group width and target for each eligible start position."""
+    for start in range(len(steps) - 2):
+        rng = random.Random(digest([seed, recording_id, steps[start]["index"]]))
+        width = rng.randint(3, min(5, len(steps) - start))
+        group = steps[start : start + width]
+        target = rng.randrange(width)
+        segments = [[step["start_time"], step["end_time"]] for step in group]
+        durations = [end - begin for begin, end in segments]
+        step = group[target]
+        yield {
+            "source_index": steps[start]["index"],
+            "step_id": step["step_id"],
+            "label": step["description"].strip(),
+            "step_has_errors": step["has_errors"],
+            "truth_interval": segments[target],
+            "window": [segments[0][0], max(end for _, end in segments)],
+            "segments": segments,
+            "clip_duration": sum(durations),
+            "truth_clip_interval": [sum(durations[:target]), sum(durations[:target + 1])],
+            "target_number": target + 1,
+            "step_list": [item["description"].strip() for item in group],
+        }
 
 
 def build_manifest(config, prompts):
@@ -320,6 +362,10 @@ def build_manifest(config, prompts):
                             "options": vocabulary + [BACKGROUND, AMBIGUOUS],
                         }
                     )
+            elif task == "step_grounding" and evaluation.get("grounding_protocol") == "composite":
+                recording_samples.extend(
+                    composite_grounding_samples(steps, settings["seed"], row["recording_id"])
+                )
             else:
                 for index, step in enumerate(steps):
                     label = step["description"].strip()
@@ -368,7 +414,10 @@ def build_manifest(config, prompts):
                 sample["recording_id"] = row["recording_id"]
                 sample["task"] = task
                 sample["question"] = question(sample, prompts)
-                sample["id"] = digest([task, row["recording_id"], sample["source_index"]])[:24]
+                identity = [task, row["recording_id"], sample["source_index"]]
+                if "segments" in sample:
+                    identity.extend([sample["segments"], sample["target_number"]])
+                sample["id"] = digest(identity)[:24]
                 samples.append(sample)
     return {
         "schema_version": 1,
@@ -390,7 +439,12 @@ def question(sample, prompts):
     if task == "step_grounding":
         steps = "\n".join(f"{i}. {step}" for i, step in enumerate(sample["step_list"], 1))
         duration = sample["window"][1] - sample["window"][0]
-        return template.format(target=sample["label"], steps=steps, duration=f"{duration:.6f}")
+        return template.format(
+            target=sample["label"],
+            target_number=sample.get("target_number"),
+            steps=steps,
+            duration=f'{sample.get("clip_duration", duration):.6f}',
+        )
     if task == "continuous_annotation":
         return template.format(time=sample["prediction_time"], options="\n".join(sample["options"]))
     if sample["mode"] == "multiple_choice":

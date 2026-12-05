@@ -41,6 +41,25 @@ class SyntheticVideo:
         return frame
 
 
+class CompositeVideo:
+    """Expose consecutive source segments on a gap-free clip timeline."""
+
+    def __init__(self, source, segments):
+        self.source = source
+        self.recording_times = {}
+        offset = 0.0
+        for start, end in segments:
+            first = bisect_left(source.timestamps, start)
+            last = bisect_left(source.timestamps, end)
+            for timestamp in source.timestamps[first:last]:
+                self.recording_times[offset + (timestamp - start)] = timestamp
+            offset += end - start
+        self.timestamps = list(self.recording_times)
+
+    def read(self, timestamp, thumbnail=False):
+        return self.source.read(self.recording_times[timestamp], thumbnail=thumbnail)
+
+
 class PyAVVideo:
     """Index MP4 presentation times once and decode only the frames needed in RAM."""
 

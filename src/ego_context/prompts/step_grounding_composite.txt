@@ -1,0 +1,4 @@
+The clip contains these steps in order:
+{steps}
+
+When does step {target_number}, "{target}", start and end in the clip? Give the start and end times in seconds from the beginning of the clip. Reply with two numbers, separated by a comma.

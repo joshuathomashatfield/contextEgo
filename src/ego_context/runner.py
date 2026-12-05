@@ -4,6 +4,7 @@ import logging
 import platform
 import subprocess
 from collections import defaultdict
+from contextlib import ExitStack
 from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
@@ -28,9 +29,16 @@ from .checkpoint import (
 )
 from .config import digest, validate
 from .dataset import read_json
+from .model_cache import (
+    cached_snapshots,
+    evict_snapshot,
+    model_cache_lock,
+    model_cache_path,
+    pinned_snapshot,
+)
 from .models import MODELS, Request
 from .scoring import clip_relative, score
-from .video import PyAVVideo, SyntheticVideo, sample_frames
+from .video import CompositeVideo, PyAVVideo, SyntheticVideo, sample_frames
 
 LOGGER = logging.getLogger(__name__)
 
@@ -129,20 +137,34 @@ def request_for(video, sample, condition, config):
     else:
         window = sample["window"]
     seed = digest([sample["id"], condition["seed"]])
-    sampled = sample_frames(video, window, condition, config["sampling"], seed)
-    relative = clip_relative(sampled.timestamps, window[0])
-    request = Request(sample["task"], sampled.frames, relative, sample["question"])
+    if "segments" in sample:
+        composite = CompositeVideo(video, sample["segments"])
+        sampled = sample_frames(
+            composite, [0.0, sample["clip_duration"]], condition, config["sampling"], seed
+        )
+        relative = sampled.timestamps
+        recording_times = [composite.recording_times[time] for time in relative]
+    else:
+        sampled = sample_frames(video, window, condition, config["sampling"], seed)
+        relative = clip_relative(sampled.timestamps, window[0])
+        recording_times = sampled.timestamps
+    request = Request(
+        sample["task"], sampled.frames, relative, sample["question"],
+        include_frame_timestamps=config["evaluation"].get("grounding_frame_timestamps", True),
+    )
     details = {
         "window_recording_seconds": window,
         "prediction_time": sample.get("prediction_time"),
         "actual_frame_count": len(sampled.frames),
         "candidate_frames_examined": sampled.candidate_count,
-        "sampled_timestamps": sampled.timestamps,
+        "sampled_timestamps": recording_times,
         "sampled_clip_timestamps": relative,
         "sampling_scores": sampled.scores,
         "sampling_ms": sampled.sampling_ms,
         "decoding_ms": sampled.decoding_ms,
     }
+    if "segments" in sample:
+        details["segments_recording_seconds"] = sample["segments"]
     return request, details
 
 
@@ -157,18 +179,21 @@ class Experiment:
         self.current_name = self.model = None
         self.cache = None if manifest["synthetic"] else VideoCache(config["dataset"])
 
-    def load_model(self, condition):
-        alias = condition["model"]
-        if alias == self.current_name:
-            return
+    def unload_model(self):
         if self.model is not None:
-            del self.model
             self.model = None
+            self.current_name = None
             if not self.manifest["synthetic"]:
                 import torch
 
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
+
+    def load_model(self, condition):
+        alias = condition["model"]
+        if alias == self.current_name:
+            return
+        self.unload_model()
         settings = dict(condition["model_config"])
         previous = self.metadata["models"].get(alias)
         if previous and settings["name"] != "mock":
@@ -306,7 +331,7 @@ class Experiment:
             )
             self.cache.release(recording, results_persisted=releasable)
 
-    def run(self):
+    def run(self, only_model=None):
         plan = plan_pairs(self.manifest, self.conditions)
         expected = {
             (sample["id"], condition["id"])
@@ -317,12 +342,30 @@ class Experiment:
             raise ValueError("The selection produced no eligible evaluation samples")
         if not self.rows.keys() <= expected:
             raise ValueError("Prediction log contains rows outside the saved experiment plan")
+        if only_model is not None:
+            model_conditions = {
+                condition["id"] for condition in self.conditions if condition["model"] == only_model
+            }
+            if not model_conditions:
+                raise ValueError(f"Model {only_model!r} has no conditions in the saved run")
+            plan = plan_pairs(
+                self.manifest,
+                [condition for condition in self.conditions if condition["id"] in model_conditions],
+            )
+            selected = {pair for pair in expected if pair[1] in model_conditions}
+        else:
+            selected = expected
+        if not selected:
+            raise ValueError(f"No planned predictions for {only_model!r}")
         self.path.touch(exist_ok=True)
         save_checkpoint(self.directory, "running", len(self.rows))
         phase = "interrupted"
         try:
             with tqdm(
-                total=len(expected), initial=len(self.rows), unit="prediction", desc="Evaluating"
+                total=len(selected),
+                initial=len(self.rows.keys() & selected),
+                unit="prediction",
+                desc=f"Evaluating {only_model}" if only_model else "Evaluating",
             ) as bar:
                 self.progress = bar
                 for recording in self.manifest["recordings"]:
@@ -338,22 +381,83 @@ class Experiment:
                     else:
                         self.process_recording(recording, pairs, pending)
                     save_checkpoint(self.directory, "running", len(self.rows))
-            phase = "complete"
+            phase = "complete" if self.rows.keys() == expected else "partial"
         finally:
             save_checkpoint(self.directory, phase, len(self.rows))
+        return len(self.rows), len(expected)
+
+    def run_with_cache_rotation(self, cache):
+        pairs_by_model = defaultdict(set)
+        for pairs in plan_pairs(self.manifest, self.conditions).values():
+            for sample, condition in pairs:
+                pairs_by_model[condition["model"]].add((sample["id"], condition["id"]))
+        snapshots = {
+            item["model"]: pinned_snapshot(item["model_config"])
+            for item in self.conditions
+            if item["model"] in pairs_by_model
+        }
+        if len(set(snapshots.values())) != len(snapshots):
+            raise ValueError("Cache rotation requires one condition alias per pinned snapshot")
+        unfinished = {
+            alias for alias, keys in pairs_by_model.items() if not keys <= self.rows.keys()
+        }
+        if not unfinished:
+            return self.run()
+        cached = cached_snapshots(cache)
+        # Clear completed passes first, then use a cached model before downloading another one.
+        order = sorted(
+            pairs_by_model, key=lambda alias: (alias in unfinished, snapshots[alias] not in cached)
+        )
+        for index, alias in enumerate(order):
+            snapshot = snapshots[alias]
+            observed = self.metadata["models"].get(alias)
+            if observed and observed["revision"] != snapshot[1]:
+                raise ValueError(f"Saved model revision differs from the pinned snapshot for {alias}")
+            if alias in unfinished:
+                print(f"Running model pass: {alias}", flush=True)
+                result = self.run(only_model=alias)
+            if index == len(order) - 1:
+                continue
+            if not any(
+                self.rows[key]["status"] in {"success", "invalid_response"}
+                for key in pairs_by_model[alias]
+            ):
+                raise RuntimeError(f"{alias} produced no usable responses; its cache was retained")
+            self.unload_model()
+            freed = evict_snapshot(cache, snapshot)
+            if freed:
+                print(f"Freed {freed / 1e9:.2f} GB from the {alias} checkpoint cache", flush=True)
+        return result
 
 
-def execute(run_dir):
-    with FileLock(run_dir / ".run.lock", timeout=0):
+def execute(run_dir, *, only_model=None, rotate_model_cache=False):
+    if only_model is not None and rotate_model_cache:
+        raise ValueError("Choose either --only-model or --rotate-model-cache")
+    with FileLock(run_dir / ".run.lock", timeout=0), ExitStack() as locks:
         config = yaml.safe_load((run_dir / "config.yaml").read_text(encoding="utf-8"))
         validate(config)
         manifest, conditions, metadata = load_locked_inputs(run_dir, config)
+        caches = {
+            model_cache_path(item["model_config"])
+            for item in conditions
+            if not manifest["synthetic"] and (only_model is None or item["model"] == only_model)
+        }
+        if rotate_model_cache and len(caches) != 1:
+            raise ValueError("Cache rotation requires a real-model run with one model cache directory")
+        for cache in sorted(caches):
+            locks.enter_context(model_cache_lock(cache, exclusive=rotate_model_cache))
         handler = logging.FileHandler(run_dir / "experiment.log", encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         LOGGER.addHandler(handler)
         LOGGER.setLevel(logging.INFO)
         try:
-            Experiment(run_dir, config, manifest, conditions, metadata).run()
+            experiment = Experiment(run_dir, config, manifest, conditions, metadata)
+            try:
+                if rotate_model_cache:
+                    return experiment.run_with_cache_rotation(next(iter(caches)))
+                return experiment.run(only_model)
+            finally:
+                experiment.unload_model()
         finally:
             LOGGER.removeHandler(handler)
             handler.close()

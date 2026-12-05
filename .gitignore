@@ -28,3 +28,6 @@ predictions.jsonl
 failures.jsonl
 dataset_manifest.json
 .cache/
+/downloader/
+/annotations/
+/josh_run.log

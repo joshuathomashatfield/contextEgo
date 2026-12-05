@@ -7,6 +7,7 @@ from .dataset import normalize_label
 
 CHOICE = re.compile(r"\b([ABCD])\b")
 CODE_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+TIME_NUMBER = re.compile(r"(?<![\w.])[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 
 
 def parse_choice(text: str, choices: dict):
@@ -36,6 +37,17 @@ def parse_interval(text: str, duration: float):
     return [float(start), float(end)]
 
 
+def parse_numeric_interval(text: str, duration: float):
+    # Accept dash-separated ranges as well as comma-separated or labeled times.
+    text = re.sub(r"(?<=\d)(?:[-–—]|\s+[-–—]\s+)(?=\d)", ", ", text)
+    values = TIME_NUMBER.findall(text)
+    if len(values) == 2:
+        start, end = map(float, values)
+        if 0 <= start < end <= duration:
+            return [start, end]
+    return None
+
+
 def clip_relative(interval, origin):
     return [value - origin for value in interval]
 
@@ -54,8 +66,15 @@ def score(sample, text: str | None):
     result = {"ground_truth": sample["label"]}
     if task == "step_grounding":
         origin, end = sample["window"]
-        truth = clip_relative(sample["truth_interval"], origin)
-        prediction = parse_interval(text, round(end - origin, 6)) if text is not None else None
+        if "truth_clip_interval" in sample:
+            truth = sample["truth_clip_interval"]
+            duration = sample["clip_duration"]
+            parser = parse_numeric_interval
+        else:
+            truth = clip_relative(sample["truth_interval"], origin)
+            duration = end - origin
+            parser = parse_interval
+        prediction = parser(text, round(duration, 6)) if text is not None else None
         result.update(
             ground_truth=truth,
             tiou=temporal_iou(truth, prediction),

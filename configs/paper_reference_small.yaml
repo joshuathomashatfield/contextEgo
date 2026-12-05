@@ -1,0 +1,8 @@
+extends: paper_baseline.yaml
+experiment:
+  name: paper_reference_small
+  exclude:
+    - model: qwen25vl_3b
+    - model: qwen3vl_4b
+dataset:
+  max_recordings: 5

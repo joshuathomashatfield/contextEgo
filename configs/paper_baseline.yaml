@@ -1,6 +1,34 @@
 extends: base.yaml
 experiment:
   name: paper_baseline
+  tasks: [step_recognition, step_grounding]
 dataset:
   split: test
   max_recordings: 25
+models:
+  - &qwen_defaults
+    name: qwen25vl
+    device: cuda:0
+    precision: bf16
+    quantization: null
+    revision: cc594898137f460bfe9f0759e9844b3ce807cfb5
+    attention: sdpa
+    image_max_pixels: 100352
+    min_free_disk_gb: 22
+    allow_download: false
+  - <<: *qwen_defaults
+    name: qwen3vl
+    revision: 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+  - <<: *qwen_defaults
+    name: qwen25vl_3b
+    revision: 66285546d2b821cf421d4f5eb2576359d3770cd3
+  - <<: *qwen_defaults
+    name: qwen3vl_4b
+    revision: ebb281ec70b05090aa6165b016eac8ec08e71b17
+sampling:
+  methods: [uniform]
+  frame_counts: [8, 16]
+evaluation:
+  recognition_mode: multiple_choice
+  grounding_protocol: composite
+  grounding_frame_timestamps: false

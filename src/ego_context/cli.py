@@ -11,8 +11,8 @@ from pathlib import Path
 from filelock import Timeout
 
 from .checkpoint import atomic_json
-from .config import TASKS, load_config, resolve_paths, validate
-from .dataset import build_manifest, inspection, manifest_protocol, read_json
+from .config import load_config, resolve_paths, validate
+from .dataset import build_manifest, inspection, load_prompts, manifest_protocol, read_json
 from .reporting import analyze
 from .runner import create_run, execute, plan_pairs
 
@@ -64,14 +64,8 @@ def prepare(args):
             model["allow_download"] = True
     resolve_paths(config)
     conditions = validate(config)
-    prompt_dir = config["evaluation"].get("prompt_dir")
-    root = Path(prompt_dir) if prompt_dir else Path(__file__).parent / "prompts"
-    prompts = {
-        task: (root / f"{task}.txt").read_text(encoding="utf-8").strip()
-        for task in TASKS
-        if task in config["experiment"]["tasks"]
-    }
     try:
+        prompts = load_prompts(config)
         if args.command == "run" and args.manifest:
             manifest = read_json(args.manifest)
             if manifest.get("protocol_sha256") != manifest_protocol(config, prompts):
@@ -110,6 +104,14 @@ def main(argv=None):
     run.add_argument("--resume", type=Path)
     run.add_argument("--manifest", type=Path, help="Reuse questions from a prepared manifest")
     run.add_argument("--dry-run", action="store_true")
+    execution_mode = run.add_mutually_exclusive_group()
+    execution_mode.add_argument(
+        "--only-model", help="Evaluate one model alias while preserving the full saved run plan"
+    )
+    execution_mode.add_argument(
+        "--rotate-model-cache", action="store_true",
+        help="Run one pinned model at a time and delete its cached weights between passes",
+    )
     analysis = commands.add_parser("analyze", help="Regenerate reports from persisted predictions")
     analysis.add_argument("--run-dir", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -157,9 +159,16 @@ def main(argv=None):
                 atomic_json(path, manifest)
                 print(f"Wrote {len(manifest['samples'])} samples to {path}")
                 return 0
-            pairs = plan_pairs(manifest, conditions)
+            selected_conditions = (
+                [item for item in conditions if item["model"] == args.only_model]
+                if args.only_model is not None
+                else conditions
+            )
+            if not selected_conditions:
+                raise ValueError(f"Model {args.only_model!r} has no conditions in the configured run")
+            pairs = plan_pairs(manifest, selected_conditions)
             if args.dry_run:
-                counts = {condition["id"]: 0 for condition in conditions}
+                counts = {condition["id"]: 0 for condition in selected_conditions}
                 for group in pairs.values():
                     for _, condition in group:
                         counts[condition["id"]] += 1
@@ -179,7 +188,7 @@ def main(argv=None):
                         "planned_predictions": sum(counts.values()),
                         "conditions": [
                             {**condition, "samples": counts[condition["id"]]}
-                            for condition in conditions
+                            for condition in selected_conditions
                         ],
                     }
                 )
@@ -188,7 +197,16 @@ def main(argv=None):
                 raise ValueError("The selection produced no eligible evaluation samples")
             run_dir = create_run(config, manifest, conditions, prompts)
         print(f"Run directory {run_dir}", flush=True)
-        execute(run_dir)
+        completed, planned = execute(
+            run_dir, only_model=args.only_model, rotate_model_cache=args.rotate_model_cache
+        )
+        if completed < planned:
+            print(
+                f"Model pass complete for {args.only_model}. "
+                f"Saved {completed:,}/{planned:,} predictions in the full run. "
+                "Use --resume with the next model alias."
+            )
+            return 0
         rows = analyze(run_dir)
         failures = sum(row["samples"] - row["valid"] for row in rows)
         print(

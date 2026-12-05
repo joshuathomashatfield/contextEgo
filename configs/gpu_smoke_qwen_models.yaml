@@ -4,6 +4,7 @@ extends: qwen_models.yaml
 experiment:
   name: gpu_smoke_qwen_models
 dataset:
+  camera: hololens
   max_recordings: 1
 sampling:
   methods: [uniform]

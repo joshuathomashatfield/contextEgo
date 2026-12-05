@@ -91,6 +91,8 @@ def load_run(path):
         for pairs in plan_pairs(manifest, conditions).values()
         for sample, condition in pairs
     }
+    if not rows.keys() <= planned:
+        raise MergeError(f"{path}: prediction log contains rows outside its saved plan")
     checkpoint = path / "checkpoint.json"
     return {
         "path": path,
@@ -160,10 +162,10 @@ def check_compatible(runs):
     seen = {}
     for run in runs:
         for row in run["manifest"]["recordings"]:
-            other = seen.setdefault(row["recording_id"], run["path"].name)
-            if other != run["path"].name:
+            other = seen.setdefault(row["recording_id"], run["path"])
+            if other != run["path"]:
                 raise MergeError(
-                    f"Recording {row['recording_id']} is in both {other} and {run['path'].name}. "
+                    f"Recording {row['recording_id']} is in both {other} and {run['path']}. "
                     "Merge shards that split recordings, not conditions."
                 )
     return id_maps, warnings
@@ -196,6 +198,13 @@ def merge(run_dirs, out, plan=None, allow_incomplete=False):
             missing = sorted(set(expected) - set(recording_ids))
             extra = sorted(set(recording_ids) - set(expected))
             problems.append(f"Recordings differ from the plan: missing {missing}, extra {extra}")
+        for field, actual in (
+            ("conditions", len(runs[0]["conditions"])),
+            ("sample_count", sum(len(run["manifest"]["samples"]) for run in runs)),
+            ("planned_predictions", sum(len(run["planned"]) for run in runs)),
+        ):
+            if field in plan_data and actual != plan_data[field]:
+                problems.append(f"Plan {field}: expected {plan_data[field]}, found {actual}")
     if problems and not allow_incomplete:
         raise MergeError(
             "\n".join(problems) + "\nUse --allow-incomplete to merge anyway; missing "
@@ -270,6 +279,7 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True, help="New merged run directory")
     parser.add_argument("--plan", type=Path, help="*_plan.json written by split_shards.py")
     parser.add_argument("--allow-incomplete", action="store_true")
+    parser.add_argument("--quiet", action="store_true", help="Skip per-condition output")
     args = parser.parse_args(argv)
     try:
         out, summary, warnings, count = merge(
@@ -281,11 +291,12 @@ def main(argv=None):
     for warning in warnings:
         print(f"Warning: {warning}")
     print(f"Merged {count} predictions from {len(args.run_dirs)} shards into {out}")
-    for row in summary:
-        metric = row.get("accuracy_mean", row.get("tiou_mean"))
-        label = "acc" if "accuracy_mean" in row else "tIoU"
-        value = "n/a" if metric is None else f"{metric:.3f}"
-        print(f"  {row['id']:<48} {row['task']:<22} n={row['samples']:<6} {label}={value}")
+    if not args.quiet:
+        for row in summary:
+            metric = row.get("accuracy_mean", row.get("tiou_mean"))
+            label = "acc" if "accuracy_mean" in row else "tIoU"
+            value = "n/a" if metric is None else f"{metric:.3f}"
+            print(f"  {row['id']:<48} {row['task']:<22} n={row['samples']:<6} {label}={value}")
     print(f"See {out / 'report.md'} and {out / 'summary.csv'}")
     return 0
 

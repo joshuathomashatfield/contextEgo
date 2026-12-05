@@ -12,14 +12,20 @@ import pytest
 import yaml
 
 from ego_context import cache as cache_module
+from ego_context import runner
 from ego_context.cache import CacheLimitError, VideoCache
 from ego_context.checkpoint import append, read_predictions
 from ego_context.config import TASKS, load_config, validate
-from ego_context.dataset import build_manifest, read_captaincook
+from ego_context.dataset import (
+    build_manifest,
+    composite_grounding_samples,
+    read_captaincook,
+    read_json,
+)
 from ego_context.models import Mock
 from ego_context.reporting import analyze, cluster_stats
-from ego_context.runner import create_run, execute
-from ego_context.scoring import clip_relative, parse_choice, parse_interval, temporal_iou
+from ego_context.runner import Experiment, create_run, execute, request_for
+from ego_context.scoring import clip_relative, parse_choice, parse_interval, score, temporal_iou
 from ego_context.video import PyAVVideo, SyntheticVideo, sample_frames
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +45,50 @@ def matrix(tmp_path):
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def test_composite_grounding_coordinates(matrix):
+    matrix["evaluation"].update(
+        grounding_protocol="composite", grounding_frame_timestamps=False
+    )
+    conditions = validate(matrix)
+    prompts = {
+        **PROMPTS,
+        "step_grounding": (
+            ROOT / "src/ego_context/prompts/step_grounding_composite.txt"
+        ).read_text(encoding="utf-8"),
+    }
+    manifest = build_manifest(matrix, prompts)
+    assert manifest == build_manifest(matrix, prompts)
+    sample = next(item for item in manifest["samples"] if item["task"] == "step_grounding")
+    condition = next(
+        item for item in conditions
+        if item["task"] == "step_grounding" and item["method"] == "uniform" and item["frames"] == 4
+    )
+    request, details = request_for(SyntheticVideo(12), sample, condition, matrix)
+    assert not request.include_frame_timestamps
+    assert f'When does step {sample["target_number"]}' in request.prompt
+    assert details["sampled_clip_timestamps"][0] == 0
+    assert details["sampled_clip_timestamps"][-1] == pytest.approx(sample["clip_duration"] - 0.1)
+    assert details["sampled_timestamps"][-1] == pytest.approx(sample["segments"][-1][1] - 0.1)
+    start, end = sample["truth_clip_interval"]
+    assert score(sample, f"{start}, {end}")["tiou"] == pytest.approx(1)
+    assert not score(sample, "0, 999")["valid"]
+
+
+def test_composite_target_selection_includes_boundaries():
+    steps = [
+        {
+            "index": i, "step_id": i, "description": f"Step {i}",
+            "start_time": i * 3, "end_time": i * 3 + 2, "has_errors": False,
+        }
+        for i in range(3)
+    ]
+    targets = {
+        tuple(next(composite_grounding_samples(steps, seed, "fixture"))["truth_clip_interval"])
+        for seed in range(30)
+    }
+    assert targets == {(0, 2), (2, 4), (4, 6)}
 
 
 def test_official_schema_manifest(matrix, tmp_path):
@@ -295,6 +345,70 @@ def test_pipeline_interrupt_resume_analysis_and_config_guard(matrix, monkeypatch
     config_file.write_text(yaml.safe_dump(edited), encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         execute(directory)
+
+
+def test_model_passes_preserve_the_full_run_plan(matrix):
+    matrix["models"] = [
+        {"name": "mock", "alias": alias, "device": "cpu"} for alias in ("first", "second")
+    ]
+    matrix["experiment"]["conditions"] = [
+        {"task": "step_recognition", "model": alias, "method": "uniform", "frames": 4}
+        for alias in ("first", "second")
+    ]
+    conditions = validate(matrix)
+    manifest = build_manifest(matrix, PROMPTS)
+    directory = create_run(matrix, manifest, conditions, PROMPTS)
+    path = directory / "predictions.jsonl"
+
+    completed, planned = execute(directory, only_model="first")
+    assert 0 < completed * 2 == planned
+    assert {row["model"] for row in read_predictions(path).values()} == {"first"}
+    assert read_json(directory / "checkpoint.json")["phase"] == "partial"
+    first = path.read_bytes()
+    assert execute(directory, only_model="first") == (completed, planned)
+    assert path.read_bytes() == first
+    with pytest.raises(ValueError, match="no conditions"):
+        execute(directory, only_model="missing")
+
+    assert execute(directory, only_model="second") == (planned, planned)
+    assert path.read_bytes().startswith(first)
+    assert read_json(directory / "conditions.json") == conditions
+    assert read_json(directory / "checkpoint.json")["phase"] == "complete"
+
+
+def test_cache_rotation_evicts_only_completed_models(matrix, monkeypatch, tmp_path):
+    aliases = ("first", "second", "third")
+    matrix["models"] = [{"name": "mock", "alias": alias, "device": "cpu"} for alias in aliases]
+    matrix["experiment"]["conditions"] = [
+        {"task": "step_recognition", "model": alias, "method": "uniform", "frames": 4}
+        for alias in aliases
+    ]
+    conditions = validate(matrix)
+    manifest = build_manifest(matrix, PROMPTS)
+    directory = create_run(matrix, manifest, conditions, PROMPTS)
+    completed, planned = execute(directory, only_model="third")
+    assert completed * 3 == planned
+    config = yaml.safe_load((directory / "config.yaml").read_text(encoding="utf-8"))
+    manifest, conditions, metadata = runner.load_locked_inputs(directory, config)
+    monkeypatch.setattr(runner, "pinned_snapshot", lambda model: (model["alias"], "fixture-v1"))
+    monkeypatch.setattr(
+        runner, "cached_snapshots", lambda _: {("second", "fixture-v1"), ("third", "fixture-v1")}
+    )
+    evicted = []
+    instance = Experiment(directory, config, manifest, conditions, metadata)
+
+    def evict(_, snapshot):
+        alias, _ = snapshot
+        rows = read_predictions(directory / "predictions.jsonl").values()
+        assert sum(row["model"] == alias for row in rows) == completed
+        assert instance.model is None
+        evicted.append(alias)
+        return 0
+
+    monkeypatch.setattr(runner, "evict_snapshot", evict)
+    assert instance.run_with_cache_rotation(tmp_path) == (planned, planned)
+    assert evicted == ["third", "second"]
+    assert read_json(directory / "checkpoint.json")["phase"] == "complete"
 
 
 def test_bootstrap_counts_clusters_not_windows(matrix):

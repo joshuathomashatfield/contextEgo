@@ -1,6 +1,7 @@
 """Splitting a run across GPUs and merging it must equal one run on one GPU."""
 
 import importlib.util
+import tarfile
 from argparse import Namespace
 from pathlib import Path
 
@@ -68,7 +69,14 @@ def strip_timing(frame):
     return frame.drop(columns=timing).sort_index(axis=1)
 
 
-def test_merged_shards_equal_single_run(five_participants, tmp_path):
+def test_transferred_model_pass_shards_equal_single_run(five_participants, tmp_path):
+    config = yaml.safe_load(five_participants.read_text(encoding="utf-8"))
+    config["models"] = [
+        {"name": "mock", "alias": alias, "device": "cpu"}
+        for alias in ("mock", "mock_second")
+    ]
+    config["evaluation"] = {"grounding_protocol": "composite"}
+    five_participants.write_text(yaml.safe_dump(config), encoding="utf-8")
     single = run(tmp_path, "--config", str(five_participants))
 
     shards_dir = tmp_path / "shards"
@@ -79,13 +87,43 @@ def test_merged_shards_equal_single_run(five_participants, tmp_path):
     assert len(configs) == 2
     # The second shard overrides the device, which changes its condition IDs.
     shards = [
-        run(tmp_path, "--config", str(configs[0])),
-        run(tmp_path, "--config", str(configs[1]), "--device", "cuda:3"),
+        run(tmp_path, "--config", str(configs[0]), "--only-model", "mock"),
+        run(tmp_path, "--config", str(configs[1]), "--device", "cuda:3", "--only-model", "mock_second"),
     ]
 
     merged_dir = tmp_path / "outputs/smoke_matrix/merged"
     merge = script("merge_shards")
-    assert merge.main([*map(str, shards), "--plan", str(plan), "--out", str(merged_dir)]) == 0
+    assert merge.main([*map(str, shards), "--plan", str(plan), "--out", str(merged_dir)]) == 1
+    assert not merged_dir.exists()
+    assert cli(["run", "--resume", str(shards[0]), "--only-model", "mock_second"]) == 0
+    assert cli(["run", "--resume", str(shards[1]), "--only-model", "mock"]) == 0
+
+    transferred = []
+    for role, shard in zip(("josh", "praveen"), shards, strict=True):
+        bundle = tmp_path / f"{role}.tar.gz"
+        received = tmp_path / role
+        received.mkdir()
+        with tarfile.open(bundle, "w:gz") as archive:
+            for name in (
+                "config.yaml",
+                "conditions.json",
+                "dataset_manifest.json",
+                "prompts.json",
+                "run_metadata.json",
+                "predictions.jsonl",
+                "checkpoint.json",
+            ):
+                archive.add(shard / name, arcname=name)
+        with tarfile.open(bundle) as archive:
+            for member in archive.getmembers():
+                (received / member.name).write_bytes(archive.extractfile(member).read())
+        transferred.append(received)
+    assert (
+        merge.main(
+            [*map(str, transferred), "--plan", str(plan), "--out", str(merged_dir), "--quiet"]
+        )
+        == 0
+    )
 
     for name in ("summary.csv", "by_recording_type.csv", "paired_comparisons.csv"):
         expected = strip_timing(pd.read_csv(single / name))

@@ -111,8 +111,10 @@ def load(run_dir):
         if row["task"] == "step_grounding":
             sample = samples[row["sample_id"]]
             origin, end = sample["window"]
-            duration = round(end - origin, 6)
-            truth = [value - origin for value in sample["truth_interval"]]
+            duration = round(sample.get("clip_duration", end - origin), 6)
+            truth = sample.get("truth_clip_interval")
+            if truth is None:
+                truth = [value - origin for value in sample["truth_interval"]]
             answered = row["status"] in ("success", "invalid_response")
             strict = float(row.get("tiou") or 0.0) if row["status"] == "success" else 0.0
             if row["status"] == "success":
@@ -132,6 +134,7 @@ def load(run_dir):
                 midpoint_in_step=float(middle is not None and truth[0] <= middle <= truth[1]),
                 span_s=np.nan if times is None else times[1] - times[0],
                 clip_tiou=tiou(truth, [0.0, duration]),
+                middle_third_tiou=tiou(truth, [duration / 3, 2 * duration / 3]),
             )
         else:
             record["correct"] = float(row["status"] == "success" and bool(row.get("correct")))
@@ -288,21 +291,25 @@ def main(argv=None):
         )  # fmt: skip
 
         clip = grounding.drop_duplicates("sample_id")
-        mean, low, high = bootstrap(clip, "clip_tiou", args.resamples, args.seed)
-        baseline = pd.DataFrame(
-            [
+        baselines = []
+        for label, metric in (
+            ("predict the whole clip", "clip_tiou"),
+            ("predict the middle third", "middle_third_tiou"),
+        ):
+            mean, low, high = bootstrap(clip, metric, args.resamples, args.seed)
+            baselines.append(
                 {
-                    "baseline": "predict the whole clip",
+                    "baseline": label,
                     "questions": len(clip),
                     "tiou": mean,
                     "ci_low": low,
                     "ci_high": high,
-                    "recall_iou_0.3": (clip["clip_tiou"] >= 0.3).mean(),
-                    "recall_iou_0.5": (clip["clip_tiou"] >= 0.5).mean(),
-                    "midpoint_chance": mean,
+                    "recall_iou_0.3": (clip[metric] >= 0.3).mean(),
+                    "recall_iou_0.5": (clip[metric] >= 0.5).mean(),
+                    "midpoint_chance": mean if metric == "clip_tiou" else np.nan,
                 }
-            ]
-        )
+            )
+        baseline = pd.DataFrame(baselines)
         baseline.to_csv(out / "grounding_baseline.csv", index=False)
         show("GROUNDING BASELINE (no model)", baseline, list(baseline.columns))
 

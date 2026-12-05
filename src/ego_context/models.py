@@ -10,6 +10,7 @@ from typing import Protocol
 import numpy as np
 
 from .config import MODEL_IDS
+from .model_cache import model_cache_path
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class Request:
     frames: list[np.ndarray]
     timestamps: list[float]
     prompt: str
+    include_frame_timestamps: bool = True
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,7 @@ class Qwen:
     def __init__(self, model, evaluation):
         start = perf_counter()
         import torch
-        from huggingface_hub import constants, snapshot_download
+        from huggingface_hub import snapshot_download
         from huggingface_hub.errors import LocalEntryNotFoundError
         from transformers import (
             AutoProcessor,
@@ -85,7 +87,7 @@ class Qwen:
                     raise RuntimeError("Selected GPU does not support BF16. Configure FP16.")
         model_id = MODEL_IDS[model["name"]]
         revision = model.get("revision") or "main"
-        cache = Path(model.get("cache_dir") or constants.HF_HUB_CACHE)
+        cache = model_cache_path(model)
         cache.mkdir(parents=True, exist_ok=True)
         # Download the code, tokenizer and safetensors only. Resolve the exact revision once.
         patterns = ["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja"]
@@ -169,7 +171,7 @@ class Qwen:
         start = perf_counter()
         prompts, images = [], []
         for request in requests:
-            grounding = request.task == "step_grounding"
+            grounding = request.task == "step_grounding" and request.include_frame_timestamps
             content = []
             for frame, timestamp in zip(request.frames, request.timestamps, strict=True):
                 if grounding:

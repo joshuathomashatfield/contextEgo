@@ -1,6 +1,9 @@
-extends: base.yaml
+extends: paper_baseline.yaml
 experiment:
   name: sampling_method_ablation
+dataset:
+  split: val
+  max_recordings: 5
 sampling:
   methods: [uniform, random, recency, motion]
 evaluation:
