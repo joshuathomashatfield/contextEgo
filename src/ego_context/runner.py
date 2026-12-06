@@ -193,8 +193,10 @@ class Experiment:
             self.model = None
             self.current_name = None
             if not self.manifest["synthetic"]:
+                import gc
                 import torch
 
+                gc.collect()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
 
