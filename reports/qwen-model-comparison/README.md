@@ -146,14 +146,9 @@ EgoProceVQA Table 2 reports Qwen2.5-VL-7B KSR accuracy of 44.3% and 51.2%, and K
 
 - **Poster grounding comparison** [SVG](figures/poster_grounding_baselines.svg) · [300 dpi PNG](figures/poster_grounding_baselines.png)
 - **Poster frame-budget comparison** [SVG](figures/poster_frame_budget.svg) · [300 dpi PNG](figures/poster_frame_budget.png)
+- **Sampling methods for step recognition** [SVG](figures/poster_recognition_samplers.svg) · [300 dpi PNG](figures/poster_recognition_samplers.png)
+- **Sampling methods for temporal grounding** [SVG](figures/poster_grounding_samplers.svg) · [300 dpi PNG](figures/poster_grounding_samplers.png)
+- **Runtime and GPU memory at 8 and 16 uniform frames** [SVG](figures/poster_runtime.svg) · [300 dpi PNG](figures/poster_runtime.png)
+- **Recognition accuracy and end-to-end latency under uniform sampling** [SVG](figures/poster_recognition_tradeoff.svg) · [300 dpi PNG](figures/poster_recognition_tradeoff.png)
 
-Regenerate both poster figures from the checked-in analysis tables with `python scripts/generate_poster_figures.py`.
-
-- [accuracy_vs_frames](figures/accuracy_vs_frames.png)
-- [tiou_vs_frames](figures/tiou_vs_frames.png)
-- [inference_latency_vs_frames](figures/inference_latency_vs_frames.png)
-- [end_to_end_latency_vs_frames](figures/end_to_end_latency_vs_frames.png)
-- [gpu_memory_vs_frames](figures/gpu_memory_vs_frames.png)
-- [accuracy_vs_latency](figures/accuracy_vs_latency.png)
-- [sampling_methods_step_grounding](figures/sampling_methods_step_grounding.png)
-- [sampling_methods_step_recognition](figures/sampling_methods_step_recognition.png)
+Regenerate the figures from the checked-in results tables with `python scripts/generate_poster_figures.py`.
