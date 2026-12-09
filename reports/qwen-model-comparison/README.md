@@ -114,6 +114,23 @@ The aggregate tables include the [condition summary](summary.csv), [JSON summary
 | qwen3vl_motion_8_a2d95f6ed11d2f73 | step_grounding | 661 | 631 | — | 0.1203 | 2529 |
 | qwen3vl_motion_16_9860906fd5faa523 | step_grounding | 661 | 637 | — | 0.1521 | 2994 |
 
+## Lenient temporal grounding
+
+Strict scoring requires JSON numeric values for `start_time` and `end_time`. Lenient scoring also accepts numeric strings, such as `"12.5"`, in those fields. Both require a JSON object and enforce the same clip-relative bounds, `0 <= start_time < end_time <= clip_duration`. Each score uses all 661 validation questions per condition, with unrecoverable responses and footage failures scored as zero.
+
+The table compares all four models at 16 uniform frames. Recall is the share of questions with temporal IoU of at least 0.5.
+
+| Model | Strict mean tIoU | Lenient mean tIoU | Strict recall | Lenient recall |
+|---|---:|---:|---:|---:|
+| Qwen2.5-VL-3B | 0.000 | 0.114 | 0.0% | 3.2% |
+| Qwen2.5-VL-7B | 0.069 | 0.069 | 2.3% | 2.3% |
+| Qwen3-VL-4B | 0.260 | 0.260 | 18.2% | 18.2% |
+| Qwen3-VL-8B | 0.311 | 0.311 | 24.7% | 24.7% |
+
+For Qwen2.5-VL-3B, 646 of 661 responses in this condition were rejected by strict scoring and 15 questions were flagged for clip coverage. The 3B model's lenient mean tIoU has a recording-bootstrap 95% confidence interval of 0.101–0.128. It remains below the whole-clip (0.285) and middle-third (0.352) mean tIoU baselines on the same questions. Use the strict score for performance under the requested response format and the lenient score to assess sensitivity to that format.
+
+Use the [full grounding table](extra_analysis/grounding.csv) to compare all samplers and frame budgets. It includes `strict_tiou`, `lenient_tiou`, `strict_r05`, `lenient_r05`, the strict rejection rate, and confidence intervals for lenient mean tIoU. Random seeds are averaged per question. Baseline recall and intervals are available in the [grounding baseline table](extra_analysis/grounding_baseline.csv).
+
 ## Reliability and limitations
 
 Question exclusions {'invalid_or_missing_step_interval': 40, 'no_unambiguous_grounding_window': 134}. Recordings without the selected stream 0.
@@ -126,6 +143,11 @@ Accuracy and tIoU include failed and missing rows as incorrect or zero. Boundary
 EgoProceVQA Table 2 reports Qwen2.5-VL-7B KSR accuracy of 44.3% and 51.2%, and KSG mean tIoU of 0.20 and 0.18, at 8 and 16 frames respectively. The published multi-domain benchmark and this reconstructed cooking subset differ in clips, questions, and parsing. [EgoProceVQA Table 2](https://arxiv.org/html/2607.13792v1#S4.T2)
 
 ## Figures
+
+- **Poster grounding comparison** [SVG](figures/poster_grounding_baselines.svg) · [300 dpi PNG](figures/poster_grounding_baselines.png)
+- **Poster frame-budget comparison** [SVG](figures/poster_frame_budget.svg) · [300 dpi PNG](figures/poster_frame_budget.png)
+
+Regenerate both poster figures from the checked-in analysis tables with `python scripts/generate_poster_figures.py`.
 
 - [accuracy_vs_frames](figures/accuracy_vs_frames.png)
 - [tiou_vs_frames](figures/tiou_vs_frames.png)
